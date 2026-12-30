@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Campus Life - Stardew Style</title>
+    <style>
+        body {
+            background-color: #1e1e2e;
+            color: #cdd6f4;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            user-select: none;
+        }
+        #game-container {
+            position: relative;
+            border: 4px solid #89b4fa;
+            border-radius: 8px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            background-color: #4a7c59;
+        }
+        /* UI Overlay */
+        #hud {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            display: flex;
+            justify-content: space-between;
+            pointer-events: none;
+        }
+        .hud-box {
+            background: rgba(30, 30, 46, 0.85);
+            border: 2px solid #f9e2af;
+            padding: 8px 15px;
+            border-radius: 6px;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        /* Dialog Box */
+        #dialog-box {
+            position: absolute;
+            bottom: 15px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 85%;
+            background: rgba(24, 24, 37, 0.95);
+            border: 3px solid #a6e3a1;
+            border-radius: 10px;
+            padding: 15px;
+            display: none;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.6);
+        }
+        #dialog-name {
+            color: #f9e2af;
+            font-weight: bold;
+            font-size: 16px;
+            margin-bottom: 5px;
+        }
+        #dialog-text {
+            font-size: 15px;
+            line-height: 1.4;
+            margin-bottom: 12px;
+        }
+        #dialog-buttons {
+            display: flex;
+            gap: 10px;
+        }
+        button {
+            background: #89b4fa;
+            color: #11111b;
+            border: none;
+            padding: 6px 14px;
+            border-radius: 5px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+        button:hover {
+            background: #b4befe;
+        }
+        .controls-info {
+            margin-top: 10px;
+            font-size: 13px;
+            color: #a6adc8;
+        }
+        #quest-panel {
+            position: absolute;
+            top: 60px;
+            right: 10px;
+            background: rgba(30, 30, 46, 0.85);
+            border: 2px solid #f38ba8;
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            max-width: 200px;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <canvas id="gameCanvas" width="800" height="560"></canvas>
+        
+        <div id="hud">
+            <div class="hud-box">
+                📅 Hari: <span id="ui-day">1</span> | 
+                ⚡ Energi: <span id="ui-energy">100</span>/100 | 
+                💰 Uang: Rp<span id="ui-money">50000</span>
+            </div>
+            <div class="hud-box">
+                🎒 Tas: Kopi (<span id="ui-coffee">0</span>) | Tanaman (<span id="ui-crop">0</span>)
+            </div>
+        </div>
+
+        <div id="quest-panel">
+            <strong>📋 Misi Aktif:</strong>
+            <div id="quest-list" style="margin-top:5px; font-weight:normal;">Belum ada misi. Bicara dengan NPC!</div>
+        </div>
+
+        <div id="dialog-box">
+            <div id="dialog-name">NPC</div>
+            <div id="dialog-text">Halo!</div>
+            <div id="dialog-buttons"></div>
+        </div>
+    </div>
+
+    <div class="controls-info">
+        <b>Kontrol:</b> [W, A, S, D] atau [Panah] untuk Jalan | [Spasi / E] untuk Interaksi (Bicara NPC, Tanam, Panen, Tidur)
+    </div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// Ukuran Tile
+const TILE_SIZE = 40;
+const COLS = canvas.width / TILE_SIZE; // 20
+const ROWS = canvas.height / TILE_SIZE; // 14
+
+// Status Game
+let gameState = {
+    day: 1,
+    energy: 100,
+    money: 50000,
+    inventory: {
+        coffee: 0,
+        crop: 0
+    },
+    quests: {
+        budi: 'not_started', // not_started, active, completed
+        rani: 'not_started'
+    },
+    dialogOpen: false
+};
+
+// Pemain
+const player = {
+    x: 400,
+    y: 280,
+    size: 28,
+    speed: 3.5,
+    color: '#89b4fa',
+    dir: 'down'
+};
+
+// Kontrol Keyboard
+const keys = {};
+window.addEventListener('keydown', e => {
+    keys[e.key.toLowerCase()] = true;
+    if ((e.key === ' ' || e.key.toLowerCase() === 'e') && !gameState.dialogOpen) {
+        interact();
+    }
+});
+window.addEventListener('keyup', e => {
+    keys[e.key.toLowerCase()] = false;
+});
+
+// Definisi Area Bangunan & Objek Interaktif
+// 0: Rumput, 1: Jalan Setapak, 2: Dinding Bangunan, 3: Tanah Kebun Riset, 4: Kasur (Asrama)
+const map = [
+    [2,2,2,2,2,2,1,1,1,1,1,1,1,1,2,2,2,2,2,2],
+    [2,4,2,2,2,2,1,0,0,0,0,0,0,1,2,2,2,2,2,2],
+    [2,0,0,0,0,2,1,0,0,0,0,0,0,1,2,0,0,0,0,2],
+    [2,0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,0,2],
+    [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    [0,0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0],
+    [0,0,3,3,3,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0],
+    [0,0,3,3,3,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0],
+    [0,0,3,3,3,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0],
+    [0,0,0,0,0,0,1,0,0,0,0,0,0,1,0,0,0,0,0,0],
+    [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+];
+
+// Data Tanah Kebun (Proyek Riset)
+let farmPlots = [];
+for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+        if (map[r][c] === 3) {
+            farmPlots.push({
+                c, r,
+                state: 'empty', // empty, planted, grown
+                daysGrown: 0
+            });
+        }
+    }
+}
+
+// NPC Interaktif
+const npcs = [
+    {
+        id: 'budi',
+        name: 'Prof. Budi (Dosen Biologi)',
+        x: 140, y: 210,
+        color: '#f38ba8',
+        role: 'dosen'
+    },
+    {
+        id: 'rani',
+        name: 'Rani (Mahasiswi)',
+        x: 680, y: 280,
+        color: '#f9e2af',
+        role: 'mhs'
+    },
+    {
+        id: 'siti',
+        name: 'Mbak Siti (Kantin)',
+        x: 660, y: 120,
+        color: '#a6e3a1',
+        role: 'kantin'
+    }
+];
+
+// Fungsi Update HUD
+function updateHUD() {
+    document.getElementById('ui-day').innerText = gameState.day;
+    document.getElementById('ui-energy').innerText = gameState.energy;
+    document.getElementById('ui-money').innerText = gameState.money;
+    document.getElementById('ui-coffee').innerText = gameState.inventory.coffee;
+    document.getElementById('ui-crop').innerText = gameState.inventory.crop;
+
+    let qText = "";
+    if (gameState.quests.budi === 'active') {
+        qText += "• Tanam & panen 2 Tanaman Riset untuk Prof. Budi.<br>";
+    }
+    if (gameState.quests.rani === 'active') {
+        qText += "• Beli Kopi di Kantin & antar ke Rani.<br>";
+    }
+    if (qText === "") qText = "Semua misi selesai atau belum ada misi baru.";
+    document.getElementById('quest-list').innerHTML = qText;
+}
+
+// Sistem Dialog
+function showDialog(name, text, buttons = []) {
+    gameState.dialogOpen = true;
+    document.getElementById('dialog-name').innerText = name;
+    document.getElementById('dialog-text').innerText = text;
+    
+    const btnContainer = document.getElementById('dialog-buttons');
+    btnContainer.innerHTML = '';
+
+    if (buttons.length === 0) {
+        buttons.push({ label: 'Tutup', action: closeDialog });
+    }
+
+    buttons.forEach(b => {
+        const btn = document.createElement('button');
+        btn.innerText = b.label;
+        btn.onclick = b.action;
+        btnContainer.appendChild(btn);
+    });
+
+    document.getElementById('dialog-box').style.display = 'block';
+}
+
+function closeDialog() {
+    gameState.dialogOpen = false;
+    document.getElementById('dialog-box').style.display =
