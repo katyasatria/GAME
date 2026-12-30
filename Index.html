@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Campus Life - Stardew Style</title>
+    <title>Campus Life - Real-Time Edition</title>
     <style>
         body {
             background-color: #1e1e2e;
@@ -114,12 +114,13 @@
         
         <div id="hud">
             <div class="hud-box">
+                🕒 <span id="ui-time">00:00:00</span> (<span id="ui-period">Siang</span>) | 
                 📅 Hari: <span id="ui-day">1</span> | 
-                ⚡ Energi: <span id="ui-energy">100</span>/100 | 
-                💰 Uang: Rp<span id="ui-money">50000</span>
+                ⚡ <span id="ui-energy">100</span> | 
+                💰 Rp<span id="ui-money">50000</span>
             </div>
             <div class="hud-box">
-                🎒 Tas: Kopi (<span id="ui-coffee">0</span>) | Tanaman (<span id="ui-crop">0</span>)
+                🎒 Kopi (<span id="ui-coffee">0</span>) | Tanaman (<span id="ui-crop">0</span>)
             </div>
         </div>
 
@@ -158,10 +159,12 @@ let gameState = {
         crop: 0
     },
     quests: {
-        budi: 'not_started', // not_started, active, completed
+        budi: 'not_started',
         rani: 'not_started'
     },
-    dialogOpen: false
+    dialogOpen: false,
+    realHour: 12,
+    timePeriod: 'Siang'
 };
 
 // Pemain
@@ -170,8 +173,7 @@ const player = {
     y: 280,
     size: 28,
     speed: 3.5,
-    color: '#89b4fa',
-    dir: 'down'
+    color: '#89b4fa'
 };
 
 // Kontrol Keyboard
@@ -186,8 +188,7 @@ window.addEventListener('keyup', e => {
     keys[e.key.toLowerCase()] = false;
 });
 
-// Definisi Area Bangunan & Objek Interaktif
-// 0: Rumput, 1: Jalan Setapak, 2: Dinding Bangunan, 3: Tanah Kebun Riset, 4: Kasur (Asrama)
+// Peta
 const map = [
     [2,2,2,2,2,2,1,1,1,1,1,1,1,1,2,2,2,2,2,2],
     [2,4,2,2,2,2,1,0,0,0,0,0,0,1,2,2,2,2,2,2],
@@ -205,44 +206,49 @@ const map = [
     [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
 ];
 
-// Data Tanah Kebun (Proyek Riset)
+// Data Tanah Kebun
 let farmPlots = [];
 for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
         if (map[r][c] === 3) {
-            farmPlots.push({
-                c, r,
-                state: 'empty', // empty, planted, grown
-                daysGrown: 0
-            });
+            farmPlots.push({ c, r, state: 'empty', daysGrown: 0 });
         }
     }
 }
 
 // NPC Interaktif
 const npcs = [
-    {
-        id: 'budi',
-        name: 'Prof. Budi (Dosen Biologi)',
-        x: 140, y: 210,
-        color: '#f38ba8',
-        role: 'dosen'
-    },
-    {
-        id: 'rani',
-        name: 'Rani (Mahasiswi)',
-        x: 680, y: 280,
-        color: '#f9e2af',
-        role: 'mhs'
-    },
-    {
-        id: 'siti',
-        name: 'Mbak Siti (Kantin)',
-        x: 660, y: 120,
-        color: '#a6e3a1',
-        role: 'kantin'
-    }
+    { id: 'budi', name: 'Prof. Budi (Dosen Biologi)', x: 140, y: 210, color: '#f38ba8' },
+    { id: 'rani', name: 'Rani (Mahasiswi)', x: 680, y: 280, color: '#f9e2af' },
+    { id: 'siti', name: 'Mbak Siti (Kantin)', x: 660, y: 120, color: '#a6e3a1' }
 ];
+
+// === SISTEM JAM REAL-LIFE ===
+function updateRealTimeClock() {
+    const now = new Date();
+    const hours = String(now.getHours()).padStart(2, '0');
+    const minutes = String(now.getMinutes()).padStart(2, '0');
+    const seconds = String(now.getSeconds()).padStart(2, '0');
+    
+    gameState.realHour = now.getHours();
+    const realMin = now.getMinutes();
+
+    // Tentukan periode waktu
+    if (gameState.realHour >= 6 && gameState.realHour < 16) {
+        gameState.timePeriod = 'Siang';
+    } else if (gameState.realHour >= 16 && (gameState.realHour < 18 || (gameState.realHour === 18 && realMin < 30))) {
+        gameState.timePeriod = 'Sore';
+    } else {
+        gameState.timePeriod = 'Malam';
+    }
+
+    document.getElementById('ui-time').innerText = `${hours}:${minutes}:${seconds}`;
+    document.getElementById('ui-period').innerText = gameState.timePeriod;
+}
+
+// Update jam setiap 1 detik (1000ms)
+updateRealTimeClock();
+setInterval(updateRealTimeClock, 1000);
 
 // Fungsi Update HUD
 function updateHUD() {
@@ -253,12 +259,8 @@ function updateHUD() {
     document.getElementById('ui-crop').innerText = gameState.inventory.crop;
 
     let qText = "";
-    if (gameState.quests.budi === 'active') {
-        qText += "• Tanam & panen 2 Tanaman Riset untuk Prof. Budi.<br>";
-    }
-    if (gameState.quests.rani === 'active') {
-        qText += "• Beli Kopi di Kantin & antar ke Rani.<br>";
-    }
+    if (gameState.quests.budi === 'active') qText += "• Tanam & panen 2 Tanaman Riset untuk Prof. Budi.<br>";
+    if (gameState.quests.rani === 'active') qText += "• Beli Kopi di Kantin & antar ke Rani.<br>";
     if (qText === "") qText = "Semua misi selesai atau belum ada misi baru.";
     document.getElementById('quest-list').innerHTML = qText;
 }
@@ -272,9 +274,7 @@ function showDialog(name, text, buttons = []) {
     const btnContainer = document.getElementById('dialog-buttons');
     btnContainer.innerHTML = '';
 
-    if (buttons.length === 0) {
-        buttons.push({ label: 'Tutup', action: closeDialog });
-    }
+    if (buttons.length === 0) buttons.push({ label: 'Tutup', action: closeDialog });
 
     buttons.forEach(b => {
         const btn = document.createElement('button');
@@ -288,4 +288,258 @@ function showDialog(name, text, buttons = []) {
 
 function closeDialog() {
     gameState.dialogOpen = false;
-    document.getElementById('dialog-box').style.display =
+    document.getElementById('dialog-box').style.display = 'none';
+}
+
+// Interaksi [Spasi / E]
+function interact() {
+    const px = player.x + player.size / 2;
+    const py = player.y + player.size / 2;
+
+    for (let npc of npcs) {
+        if (Math.hypot(px - (npc.x + 14), py - (npc.y + 14)) < 45) {
+            handleNPCInteraction(npc);
+            return;
+        }
+    }
+
+    if (Math.hypot(px - (1.5 * TILE_SIZE), py - (1.5 * TILE_SIZE)) < 50) {
+        showDialog("Kasur Asrama", "Ingin istirahat sejenak untuk memulihkan energi & menumbuhkan tanaman?", [
+            { label: 'Tidur (Pulihkan Energi)', action: nextDay },
+            { label: 'Batal', action: closeDialog }
+        ]);
+        return;
+    }
+
+    const plot = farmPlots.find(p => p.c === Math.floor(px / TILE_SIZE) && p.r === Math.floor(py / TILE_SIZE));
+    if (plot) {
+        if (plot.state === 'empty') {
+            if (gameState.energy < 10) return showDialog("Sistem", "Energimu habis! Minum kopi atau tidur di asrama.");
+            plot.state = 'planted';
+            plot.daysGrown = 0;
+            gameState.energy -= 10;
+            updateHUD();
+        } else if (plot.state === 'grown') {
+            plot.state = 'empty';
+            plot.daysGrown = 0;
+            gameState.inventory.crop += 1;
+            updateHUD();
+            showDialog("Berhasil", "Kamu memanen 1 Tanaman Riset!");
+        } else {
+            showDialog("Tanaman Riset", "Tanaman sedang tumbuh. Tidur di asrama untuk menunggu panen!");
+        }
+    }
+}
+
+// Logika Dialog & Misi NPC
+function handleNPCInteraction(npc) {
+    const greeting = gameState.timePeriod === 'Malam' ? 'Selamat malam! Lembur di kampus ya?' : 
+                     gameState.timePeriod === 'Sore' ? 'Selamat sore!' : 'Selamat siang!';
+
+    if (npc.id === 'budi') {
+        if (gameState.quests.budi === 'not_started') {
+            showDialog(npc.name, `${greeting} Untuk nilai praktikum, tolong tanam & panen 2 Tanaman Riset di selatan sini!`, [
+                { label: 'Terima Misi', action: () => { gameState.quests.budi = 'active'; updateHUD(); closeDialog(); } },
+                { label: 'Nanti dulu', action: closeDialog }
+            ]);
+        } else if (gameState.quests.budi === 'active') {
+            if (gameState.inventory.crop >= 2) {
+                showDialog(npc.name, "Wah, kamu sudah membawa 2 Tanaman Riset! Kerja bagus.", [
+                    { label: 'Serahkan (Hadiah Rp100.000)', action: () => {
+                        gameState.inventory.crop -= 2;
+                        gameState.money += 100000;
+                        gameState.quests.budi = 'completed';
+                        updateHUD();
+                        showDialog(npc.name, "Terima kasih banyak! Ini uang saku penelitianmu.");
+                    }}
+                ]);
+            } else {
+                showDialog(npc.name, `Kamu baru punya ${gameState.inventory.crop} Tanaman Riset. Butuh 2!`);
+            }
+        } else {
+            showDialog(npc.name, `${greeting} Penelitianmu kemarin sangat memuaskan!`);
+        }
+    } else if (npc.id === 'rani') {
+        if (gameState.quests.rani === 'not_started') {
+            showDialog(npc.name, `${greeting} Aku ngantuk ngerjain skripsi. Boleh minta tolong belikan 1 Kopi di Kantin?`, [
+                { label: 'Boleh, tunggu ya!', action: () => { gameState.quests.rani = 'active'; updateHUD(); closeDialog(); } },
+                { label: 'Maaf sibuk', action: closeDialog }
+            ]);
+        } else if (gameState.quests.rani === 'active') {
+            if (gameState.inventory.coffee >= 1) {
+                showDialog(npc.name, "Wah, itu kopinya! Makasih banyak ya!", [
+                    { label: 'Berikan Kopi (Hadiah Rp40.000)', action: () => {
+                        gameState.inventory.coffee -= 1;
+                        gameState.money += 40000;
+                        gameState.quests.rani = 'completed';
+                        updateHUD();
+                        showDialog(npc.name, "Aaaah segar banget! Semoga hari-harimu menyenangkan!");
+                    }}
+                ]);
+            } else {
+                showDialog(npc.name, "Kantin ada di pojok kanan atas. Beli kopi di Mbak Siti ya!");
+            }
+        } else {
+            showDialog(npc.name, `${greeting} Skripsiku lancar berkat kopimu!`);
+        }
+    } else if (npc.id === 'siti') {
+        showDialog(npc.name, `${greeting} Mau beli atau jual sesuatu di Kantin?`, [
+            { label: 'Beli Kopi (Rp15.000)', action: () => {
+                if (gameState.money >= 15000) {
+                    gameState.money -= 15000;
+                    gameState.inventory.coffee += 1;
+                    updateHUD();
+                    showDialog(npc.name, "Ini kopinya! Bisa diminum sendiri atau dikasih ke teman.");
+                } else showDialog(npc.name, "Uangmu belum cukup untuk membeli kopi.");
+            }},
+            { label: 'Jual Tanaman (Rp25.000)', action: () => {
+                if (gameState.inventory.crop >= 1) {
+                    gameState.inventory.crop -= 1;
+                    gameState.money += 25000;
+                    updateHUD();
+                    showDialog(npc.name, "Makasih! Tanaman segar memang mantap.");
+                } else showDialog(npc.name, "Kamu tidak punya Tanaman Riset.");
+            }},
+            { label: 'Minum Kopi (+40 Energi)', action: () => {
+                if (gameState.inventory.coffee >= 1) {
+                    gameState.inventory.coffee -= 1;
+                    gameState.energy = Math.min(100, gameState.energy + 40);
+                    updateHUD();
+                    showDialog(npc.name, "Glek glek... Energimu bertambah 40!");
+                } else showDialog(npc.name, "Kamu tidak punya kopi di tas.");
+            }},
+            { label: 'Tutup', action: closeDialog }
+        ]);
+    }
+}
+
+function nextDay() {
+    gameState.day += 1;
+    gameState.energy = 100;
+    farmPlots.forEach(p => {
+        if (p.state === 'planted') {
+            p.daysGrown += 1;
+            if (p.daysGrown >= 1) p.state = 'grown';
+        }
+    });
+    updateHUD();
+    showDialog("Istirahat Selesai", "Energimu pulih penuh dan tanaman risetmu sudah tumbuh!");
+}
+
+function canMove(nx, ny) {
+    const padding = 2;
+    const corners = [
+        { x: nx + padding, y: ny + padding },
+        { x: nx + player.size - padding, y: ny + padding },
+        { x: nx + padding, y: ny + player.size - padding },
+        { x: nx + player.size - padding, y: ny + player.size - padding }
+    ];
+    for (let pt of corners) {
+        if (pt.x < 0 || pt.x >= canvas.width || pt.y < 0 || pt.y >= canvas.height) return false;
+        if (map[Math.floor(pt.y / TILE_SIZE)][Math.floor(pt.x / TILE_SIZE)] === 2) return false;
+    }
+    return true;
+}
+
+function update() {
+    if (gameState.dialogOpen) return;
+    let dx = 0, dy = 0;
+    if (keys['w'] || keys['arrowup']) dy -= player.speed;
+    if (keys['s'] || keys['arrowdown']) dy += player.speed;
+    if (keys['a'] || keys['arrowleft']) dx -= player.speed;
+    if (keys['d'] || keys['arrowright']) dx += player.speed;
+
+    if (dx !== 0 && canMove(player.x + dx, player.y)) player.x += dx;
+    if (dy !== 0 && canMove(player.x, player.y + dy)) player.y += dy;
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    // Gambar Peta
+    for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+            const tile = map[r][c];
+            if (tile === 0) ctx.fillStyle = '#4a7c59';
+            else if (tile === 1) ctx.fillStyle = '#d3b88c';
+            else if (tile === 2) ctx.fillStyle = '#45475a';
+            else if (tile === 3) ctx.fillStyle = '#7f5539';
+            else if (tile === 4) ctx.fillStyle = '#89dceb';
+
+            ctx.fillRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+            if (tile === 3) {
+                ctx.strokeStyle = '#582f0e';
+                ctx.strokeRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+            }
+        }
+    }
+
+    // Label Ruangan
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText('ASRAMA', 65, 110);
+    ctx.fillText('KANTIN', 650, 110);
+    ctx.fillText('KEBUN RISET', 95, 230);
+
+    // Gambar Tanaman
+    farmPlots.forEach(p => {
+        const cx = p.c * TILE_SIZE + TILE_SIZE / 2;
+        const cy = p.r * TILE_SIZE + TILE_SIZE / 2;
+        if (p.state === 'planted') {
+            ctx.fillStyle = '#a6e3a1';
+            ctx.beginPath(); ctx.arc(cx, cy, 6, 0, Math.PI * 2); ctx.fill();
+        } else if (p.state === 'grown') {
+            ctx.fillStyle = '#f9e2af';
+            ctx.beginPath(); ctx.arc(cx, cy, 12, 0, Math.PI * 2); ctx.fill();
+            ctx.fillStyle = '#a6e3a1';
+            ctx.fillRect(cx - 2, cy - 16, 4, 8);
+        }
+    });
+
+    // Gambar NPC
+    npcs.forEach(npc => {
+        ctx.fillStyle = npc.color;
+        ctx.fillRect(npc.x, npc.y, 28, 28);
+        ctx.strokeStyle = '#11111b';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(npc.x, npc.y, 28, 28);
+
+        if ((npc.id === 'budi' && gameState.quests.budi === 'not_started') ||
+            (npc.id === 'rani' && gameState.quests.rani === 'not_started')) {
+            ctx.fillStyle = '#f9e2af';
+            ctx.font = 'bold 20px sans-serif';
+            ctx.fillText('!', npc.x + 11, npc.y - 6);
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '11px sans-serif';
+        ctx.fillText(npc.id.toUpperCase(), npc.x, npc.y + 42);
+    });
+
+    // Gambar Pemain
+    ctx.fillStyle = player.color;
+    ctx.fillRect(player.x, player.y, player.size, player.size);
+    ctx.strokeStyle = '#11111b';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(player.x, player.y, player.size, player.size);
+
+    // === EFEK OVERLAY SIANG / SORE / MALAM ===
+    if (gameState.timePeriod === 'Sore') {
+        ctx.fillStyle = 'rgba(255, 140, 0, 0.18)'; // Jingga hangat
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    } else if (gameState.timePeriod === 'Malam') {
+        ctx.fillStyle = 'rgba(15, 23, 60, 0.45)'; // Biru tua malam
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+}
+
+function gameLoop() {
+    update();
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+
+updateHUD();
+gameLoop();
+</script>
+</body>
+</html>
